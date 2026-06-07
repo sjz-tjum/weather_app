@@ -6,11 +6,15 @@ const request = axios.create({
   timeout: 10000
 })
 
-
 request.interceptors.request.use(config => {
+  config.headers['X-QW-Api-Key'] = 'e10a1928afeb44519222e137466b2998'
   console.log('请求URL:', config.baseURL + config.url)
   return config
 })
+// request.interceptors.request.use(config => {
+//   console.log('请求URL:', config.baseURL + config.url)
+//   return config
+// })
 
 request.interceptors.response.use(
   response => response.data,
