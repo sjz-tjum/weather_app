@@ -8,3 +8,6 @@ dist/
 # 编辑器/系统
 .DS_Store
 *.log
+
+# 后端持久化数据
+server/data/

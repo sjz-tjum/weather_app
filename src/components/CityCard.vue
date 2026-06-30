@@ -13,7 +13,7 @@
     <div v-if="loading" class="city-card-body muted">加载中…</div>
 
     <!-- 加载失败 -->
-    <div v-else-if="error" class="city-card-body muted">数据获取失败</div>
+    <div v-else-if="error" class="city-card-body muted">{{ error }}</div>
 
     <!-- 实时预览 -->
     <div v-else-if="now" class="city-card-body">
@@ -36,6 +36,7 @@ import { ref, onMounted } from 'vue'
 import type { SavedCity, NowData } from '../types/weather'
 import { getNow } from '../composables/useWeather'
 import { getWeatherIcon } from '../utils/format'
+import { WeatherError } from '../utils/errors'
 
 const props = defineProps<{
   city: SavedCity
@@ -47,15 +48,19 @@ defineEmits<{
 
 const now = ref<NowData | null>(null)
 const loading = ref(true)
-const error = ref(false)
+const error = ref('')
 
 // 卡片挂载时拉取该城市的实时天气作为预览
 onMounted(async () => {
   try {
     now.value = await getNow(props.city.id)
   } catch (e) {
-    console.error('城市预览获取失败:', props.city.name, e)
-    error.value = true
+    if (e instanceof WeatherError) {
+
+      error.value = e.kind === 'rate_limit' ? '请求受限' : '加载失败'
+    } else {
+      error.value = '加载失败'
+    }
   } finally {
     loading.value = false
   }

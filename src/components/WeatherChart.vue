@@ -8,7 +8,7 @@ import { ref, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import * as echarts from 'echarts'
 import type { DailyData } from '../types/weather'
 import { formatDate } from '../utils/format'
-import type { Theme } from '../composables/useTheme'
+import type { Theme } from '../stores/theme'
 
 // 接收七日预报数据与当前主题
 const props = defineProps<{

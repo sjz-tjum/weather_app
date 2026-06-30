@@ -1,4 +1,5 @@
 import { get } from '../utils/request'
+import { WeatherError } from '../utils/errors'
 import type {
   GeoLookupResp,
   GeoLocation,
@@ -12,15 +13,20 @@ import type {
   AirData
 } from '../types/weather'
 
-// ============================================================
-// 天气数据请求封装
-// 所有方法都返回带类型的 Promise，调用处可直接获得字段提示
-// ============================================================
 
-/** 城市搜索：根据关键词返回匹配的城市列表 */
+
+/** 城市搜索：根据关键词返回匹配的城市列表（"未找到"统一返回空数组） */
 export async function lookupCity(query: string): Promise<GeoLocation[]> {
-  const res = await get<GeoLookupResp>('/geo/v2/city/lookup', { location: query })
-  return res.location ?? []
+  try {
+    const res = await get<GeoLookupResp>('/geo/v2/city/lookup', { location: query })
+    return res.location ?? []
+  } catch (e) {
+    // 和风搜不到时会抛 404/204，前端把它当成"空结果"而不是错误
+    if (e instanceof WeatherError && (e.kind === 'not_found' || e.kind === 'no_data')) {
+      return []
+    }
+    throw e
+  }
 }
 
 /** 实时天气 */

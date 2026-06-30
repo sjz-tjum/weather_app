@@ -1,13 +1,25 @@
 <template>
   <div class="detail">
     <!-- 返回首页 -->
-    <button class="back-button" @click="router.push('/')">← 返回城市列表</button>
+    <n-button quaternary size="small" class="back-button" @click="router.push('/')">
+      ← 返回城市列表
+    </n-button>
 
     <!-- 加载中 -->
-    <div v-if="loading" class="status-message loading">⏳ 正在获取天气数据…</div>
+    <n-spin v-if="loading" size="large" style="display:block;text-align:center;padding:48px 0" />
 
-    <!-- 错误 -->
-    <div v-else-if="error" class="status-message error">❌ {{ error }}</div>
+    <!-- 错误（带类型，限流/Key 失效给不同提示） -->
+    <n-result
+      v-else-if="error"
+      :status="errorStatus"
+      :title="errorTitle"
+      :description="error"
+      style="margin: 24px 0"
+    >
+      <template #footer>
+        <n-button @click="loadAll">重试</n-button>
+      </template>
+    </n-result>
 
     <template v-else>
       <!-- 实时大卡：温度 + 全部指标 -->
@@ -47,7 +59,7 @@
       <!-- 温度趋势图 -->
       <section v-if="daily.length" class="chart-container">
         <h3>📈 未来七天温度趋势</h3>
-        <WeatherChart :daily="daily" :theme="theme" />
+        <WeatherChart :daily="daily" :theme="themeStore.theme" />
       </section>
 
       <!-- 逐小时预报（横向滚动） -->
@@ -88,20 +100,21 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { NButton, NSpin, NResult } from 'naive-ui'
 import MetricGrid, { type MetricItem } from '../components/MetricGrid.vue'
 import WeatherChart from '../components/WeatherChart.vue'
 import { getNow, get7d, get24h, getAir } from '../composables/useWeather'
-import { useCities } from '../composables/useCities'
-import { useTheme } from '../composables/useTheme'
+import { useCitiesStore } from '../stores/cities'
+import { useThemeStore } from '../stores/theme'
 import { getWeatherIcon, formatDate, formatTime, formatHour, airColor } from '../utils/format'
+import { WeatherError, describeError } from '../utils/errors'
 import type { NowData, DailyData, HourlyData, AirData } from '../types/weather'
 
-// 通过路由 props 接收城市 id
 const props = defineProps<{ id: string }>()
 
 const router = useRouter()
-const { theme } = useTheme()
-const { cities } = useCities()
+const themeStore = useThemeStore()
+const citiesStore = useCitiesStore()
 
 const now = ref<NowData | null>(null)
 const daily = ref<DailyData[]>([])
@@ -109,14 +122,49 @@ const hourly = ref<HourlyData[]>([])
 const air = ref<AirData | null>(null)
 const loading = ref(true)
 const error = ref('')
+const errorKind = ref<WeatherError['kind'] | null>(null)
 
-// 城市名优先从「我的城市」列表中取，找不到时显示 ID
 const cityName = computed(() => {
-  const found = cities.value.find((c) => c.id === props.id)
+  const found = citiesStore.cities.find((c) => c.id === props.id)
   return found ? `${found.name} · ${found.adm}` : `城市 ${props.id}`
 })
 
-// 把实时数据组装成指标网格需要的结构
+const errorStatus = computed<'warning' | 'error' | '404' | 'info'>(() => {
+  switch (errorKind.value) {
+    case 'rate_limit':
+      return 'warning'
+    case 'not_found':
+    case 'no_data':
+      return '404'
+    case 'unauthorized':
+    case 'forbidden':
+    case 'server':
+      return 'error'
+    default:
+      return 'info'
+  }
+})
+
+const errorTitle = computed(() => {
+  switch (errorKind.value) {
+    case 'rate_limit':
+      return '请求过于频繁'
+    case 'unauthorized':
+      return 'API 鉴权失败'
+    case 'forbidden':
+      return '套餐不支持'
+    case 'not_found':
+    case 'no_data':
+      return '没有数据'
+    case 'server':
+      return '服务暂时不可用'
+    case 'network':
+      return '网络异常'
+    default:
+      return '加载失败'
+  }
+})
+
 const metrics = computed<MetricItem[]>(() => {
   if (!now.value) return []
   const n = now.value
@@ -132,27 +180,63 @@ const metrics = computed<MetricItem[]>(() => {
   ]
 })
 
-// 进入页面后并行请求各类天气数据
-onMounted(async () => {
+// async function loadAll() {
+//   loading.value = true
+//   error.value = ''
+//   errorKind.value = null
+//   try {
+//     const [nowData, dailyData, hourlyData, airData] = await Promise.all([
+//       getNow(props.id),
+//       get7d(props.id),
+//       get24h(props.id),
+//       getAir(props.id).catch(() => null)
+//     ])
+//     now.value = nowData
+//     daily.value = dailyData
+//     hourly.value = hourlyData
+//     air.value = airData
+//     if (!nowData && dailyData.length === 0) {
+//       error.value = '未获取到该城市的天气数据'
+//       errorKind.value = 'no_data'
+//     }
+//   } catch (e) {
+//     error.value = describeError(e)
+//     errorKind.value = e instanceof WeatherError ? e.kind : 'unknown'
+//   } finally {
+//     loading.value = false
+//   }
+// }
+async function loadAll() {
+  loading.value = true
+  error.value = ''
+  errorKind.value = null
   try {
-    const [nowData, dailyData, hourlyData, airData] = await Promise.all([
-      getNow(props.id),
-      get7d(props.id),
-      get24h(props.id),
-      getAir(props.id).catch(() => null) // 空气质量接口失败不影响主流程
-    ])
-    now.value = nowData
-    daily.value = dailyData
-    hourly.value = hourlyData
-    air.value = airData
-    if (!nowData && dailyData.length === 0) {
-      error.value = '未获取到该城市的天气数据'
-    }
-  } catch (e: any) {
-    console.error('详情数据获取失败:', e)
-    error.value = e?.message || '获取天气数据失败，请检查网络或 API 配置'
-  } finally {
-    loading.value = false
+    now.value = await getNow(props.id)
+  } catch (e) {
+    console.warn('实时天气加载失败:', e)
   }
-})
+  try {
+    daily.value = await get7d(props.id)
+  } catch (e) {
+    console.warn('7日预报加载失败:', e)
+  }
+  try {
+    hourly.value = await get24h(props.id)
+  } catch (e) {
+    console.warn('逐小时预报加载失败:', e)
+  }
+  try {
+    air.value = await getAir(props.id)
+  } catch (e) {
+    console.warn('空气质量加载失败:', e)
+    air.value = null
+  }
+  if (!now.value && daily.value.length === 0) {
+    error.value = '未获取到该城市的天气数据'
+    errorKind.value = 'no_data'
+  }
+  
+  loading.value = false
+}
+onMounted(loadAll)
 </script>
